@@ -1,0 +1,806 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+<title>纳斯达克100 · 15分钟实时面板</title>
+<style>
+  :root{--okx-bg:#131722;--okx-panel:#1e222d;--okx-border:#2a2e39;--okx-text:#eaecef;--okx-dim:#848e9c;--okx-ask:#f6465d;--okx-bid:#0ecb81}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--okx-bg);color:var(--okx-text);font:12px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif}
+  .wrap{max-width:1600px;margin:0 auto;padding:6px 8px 10px}
+  header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px}
+  h1{font-size:16px;margin:0;font-weight:600;letter-spacing:.3px}
+  .tag{background:#1e222d;border:1px solid #2a2e39;color:#848e9c;border-radius:4px;padding:2px 8px;font-size:10px}
+  /* ★周期选项卡 5m/15m */
+  .periodSeg{display:inline-flex;background:#1e222d;border:1px solid #2a2e39;border-radius:5px;overflow:hidden}
+  .periodBtn{background:transparent;border:none;color:#848e9c;padding:3px 11px;font-size:10px;cursor:pointer;transition:all .18s;font-weight:600}
+  .periodBtn:hover{color:#eaecef;background:#2a2e39}
+  .periodBtn.active{background:linear-gradient(135deg,#0b6bcb,#0da56b);color:#fff;font-weight:700}
+  .spacer{flex:1}
+  #status{color:var(--okx-dim);font-size:10px;white-space:nowrap}
+
+  /* ★实时价格 */
+  /* ★K线图内左上角浮层：合约名+实时价格（不占布局，鼠标穿透） */
+  #chartHead{position:absolute;left:10px;top:8px;z-index:15;pointer-events:none;
+    background:rgba(19,23,34,.72);border:1px solid rgba(42,46,57,.9);border-radius:5px;padding:4px 9px 5px}
+  #chartHead .chSym{font-size:12px;font-weight:700;color:#eaecef;letter-spacing:.4px}
+  #liveTicker{display:flex;align-items:baseline;gap:8px;margin-top:2px}
+  #tickerPrice{font-size:30px;font-weight:bold;font-variant-numeric:tabular-nums}
+  #tickerChange{font-size:16px;font-weight:bold}
+  #tickerOpen{font-size:11px;color:var(--okx-dim)}
+  #tickerStatus{color:var(--okx-dim);font-size:9px}
+  /* ★K线面板标题行：周期选项卡靠右对齐 */
+  .main-title .periodSeg{margin-left:auto}
+  .mirror-head .periodSeg{margin-left:auto}
+  #klinePeriodLabel + span{flex:1}
+  .left-panel{width:100%}
+  .main-layout .card{width:100%}
+  #chartWrap{height:716px;min-height:716px}
+  #chart{height:710px;min-height:710px}
+
+  .main-layout{display:flex;gap:4px}
+  /* ★左右面板高度按副图底部对齐：副图底 795.6 - 面板顶 64.4 = 731px */
+  .left-panel{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+  .right-panel{width:240px;flex-shrink:0;display:flex;flex-direction:column;background:var(--okx-panel);border:1px solid var(--okx-border);border-radius:4px;min-height:400px}
+  /* ★买入信号列表撑满剩余高度，直达页面底部 */
+  #sigBox{min-height:200px}
+
+  .card{background:var(--okx-panel);border:1px solid var(--okx-border);border-radius:4px}
+  .main-title{display:flex;align-items:baseline;gap:8px;padding:6px 8px 2px}
+  .main-title b{font-size:13px}
+  .main-title span{color:var(--okx-dim);font-size:9px}
+
+  /* ★K线 */
+  #chartWrap{position:relative}
+  #chart{width:100%}
+  .sub-label{position:absolute;left:6px;top:2px;color:#848e9c;font-size:8px;pointer-events:none}
+  #crossLine{position:absolute;top:0;bottom:0;width:0;border-left:1px dashed #ffd166;pointer-events:none;display:none;z-index:20}
+  #crossTag{position:absolute;top:1px;transform:translateX(-50%);background:#ffd166;color:#1a1300;font:8px/1.2 sans-serif;padding:1px 3px;border-radius:2px;white-space:nowrap;display:none;z-index:21}
+
+  .trade-row .t-p{min-width:50px;text-align:right}
+  .trade-row .t-s{min-width:36px;text-align:right}
+  .trade-row .t-t{min-width:32px;text-align:right;color:#848e9c}
+  .trade-buy .t-p{color:#0ecb81}
+  .trade-sell .t-p{color:#f6465d}
+
+  /* ★买入信号 */
+  #sigBox{flex:1;display:flex;flex-direction:column;overflow:hidden}
+  #sigHeader{display:flex;align-items:center;gap:4px;padding:4px 6px;border-bottom:1px solid var(--okx-border);font-size:10px}
+  #sigHeader b{color:#eaecef;font-size:11px}
+  #sigCount{color:#ff9aa2;font-weight:bold}
+  #sigDir{background:#2a2e39;border:1px solid #363a45;color:#eaecef;border-radius:2px;padding:1px 4px;font-size:9px}
+  #sigList{flex:1;overflow-y:auto}
+  .sig{display:flex;flex-direction:column;gap:1px;padding:3px 6px;border-bottom:1px solid #1a1e2a;font-size:10px;cursor:pointer;overflow:hidden}
+  .sig:hover{background:#2a2e39}
+  .sig:last-child{border-bottom:none}
+  .sig .t{color:#848e9c;white-space:nowrap}
+  .sig .v{color:#ff7b73;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:10px}
+  .sig.sell .t{color:#b58fd8}
+  .sig.sell .v{color:#c98bf0}
+  .sigPager{display:flex;align-items:center;gap:3px;padding:3px 6px;border-top:1px solid var(--okx-border)}
+  .sigPager select{background:#2a2e39;border:1px solid #363a45;color:#eaecef;border-radius:2px;padding:1px 3px;font-size:9px}
+  .sigPager .btn{background:#2a2e39;border:1px solid #363a45;color:#eaecef;border-radius:2px;padding:1px 5px;cursor:pointer;font-size:9px}
+  .sigPager .pg{color:#848e9c;font-size:9px;font-variant-numeric:tabular-nums}
+  .hint{color:#848e9c;font-size:9px;padding:3px 6px}
+
+  .btn{background:#2a2e39;border:1px solid #363a45;color:#eaecef;border-radius:4px;padding:3px 8px;cursor:pointer;font-size:10px}
+  .btn:hover{background:#363a45}
+
+  /* ★持仓镜像面板（美化版：渐变卡片 + 悬停高亮 + 过渡动画） */
+  .mirror-card{margin-top:6px;background:linear-gradient(180deg,#20242f 0%,#1a1e29 100%);border:1px solid #2e3340;border-radius:10px;overflow:hidden;box-shadow:0 4px 16px rgba(0,0,0,.25);transition:border-color .25s,box-shadow .25s}
+  .mirror-card:hover{border-color:#3d4450;box-shadow:0 6px 22px rgba(0,0,0,.35)}
+  .mirror-head{display:flex;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px solid #2e3340;font-size:11px;background:rgba(255,255,255,.02)}
+  .mirror-head b{font-size:12px;color:#f0f3f8;display:flex;align-items:center;gap:6px}
+  .mirror-head b::before{content:"";width:3px;height:12px;border-radius:2px;background:linear-gradient(180deg,#3b9dff,#0ecb81);display:inline-block}
+  .mirror-head .spacer{flex:1}
+  .mirror-head .badge{background:rgba(132,142,156,.18);color:#b7c0cc;border-radius:9px;padding:1px 8px;font-size:9px;box-shadow:inset 0 0 0 1px rgba(132,142,156,.22)}
+  .mirror-head .tm{color:#848e9c;font-size:9px;font-variant-numeric:tabular-nums}
+  .mirror-acct{display:grid;grid-template-columns:repeat(4,1fr);gap:6px 14px;padding:7px 10px;border-bottom:1px solid #2e3340;background:rgba(255,255,255,.015)}
+  .mirror-acct div{display:flex;flex-direction:column;gap:1px;min-width:0}
+  .mirror-acct label{color:#848e9c;font-size:9px}
+  .mirror-acct b{font-size:12px;font-variant-numeric:tabular-nums}
+  .mirror-sub{padding:5px 10px;color:#848e9c;font-size:10px;border-top:1px solid #2e3340;border-bottom:1px solid #2e3340;background:rgba(255,255,255,.015)}
+  .mirror-tbl{width:100%;border-collapse:collapse;font-size:10px;font-variant-numeric:tabular-nums;border:1px solid #2e3340}
+  .mirror-tbl thead th{position:sticky;top:0;background:linear-gradient(180deg,#1f2430,#1a1e28);color:#9aa6b8;font-weight:600;text-align:center;padding:5px 9px;border:1px solid #2a2f3a;border-bottom:1px solid #333a47;z-index:2;white-space:nowrap;letter-spacing:.4px}
+  .mirror-tbl td{padding:4px 9px;text-align:center;border:1px solid #232833;color:#d7dce3;transition:background .15s,color .15s;vertical-align:middle}
+  .mirror-tbl td.dim{color:#848e9c}
+  .mirror-tbl .up,.up{color:#0ecb81}
+  .mirror-tbl .dn,.dn{color:#f6465d}
+  .mirror-tbl #pmTrades td:nth-child(n+5){text-align:center;font-variant-numeric:tabular-nums}
+  .mirror-tbl #pmTrades td:first-child{color:#848e9c;text-align:center}
+  .mirror-tbl #pmTrades tbody tr{transition:background .15s}
+  .mirror-tbl #pmTrades tbody tr:nth-child(even){background:rgba(255,255,255,.015)}
+  .mirror-tbl #pmTrades tbody tr:hover{background:rgba(59,157,255,.08)}
+  .mirror-tbl #pmTrades tbody tr:hover td{color:#fff}
+  .mirror-tbl .closed{color:#0ecb81}
+  .mirror-tbl .open{color:#ffd166}
+  .mirror-pager{display:flex;gap:5px;align-items:center;justify-content:flex-end;padding:6px 10px;border-top:1px solid #2e3340}
+  /* ★今日盈亏明细选项卡 */
+  .pnlTab{background:#1c212d;border:1px solid #2e3340;border-bottom:none;color:#8b96a8;font-size:10px;padding:5px 14px;border-radius:7px 7px 0 0;cursor:pointer;letter-spacing:.5px;transition:all .18s}
+  .pnlTab.active{background:linear-gradient(135deg,#0da56b,#0b8f5a);color:#fff;border-color:#0da56b;font-weight:700}
+  .pnlTab:not(.active):hover{color:#eaecef;background:#232836}
+  /* ★明细表 = 统一表格同款风格（流动渐变表头/斑马纹/悬停高亮/点击选中） */
+  @keyframes utFlow{0%{background-position:0% 0}100%{background-position:200% 0}}
+  @keyframes pnlFlash{0%{background:rgba(240,185,11,.40)}100%{background:transparent}}
+  #pnlWrap table{width:100%;border-collapse:collapse;font-size:11px;font-variant-numeric:tabular-nums}
+  #pnlWrap thead th{position:sticky;top:0;z-index:2;background:linear-gradient(90deg,#0c3d2e 0%,#12604a 50%,#0c3d2e 100%);background-size:200% 100%;animation:utFlow 6s linear infinite;color:#5ce8b0;font-family:"Microsoft YaHei UI","SimHei",sans-serif;font-weight:800;letter-spacing:1.5px;text-align:center;padding:7px 9px;border:1px solid #155c44;border-bottom:1px solid #1c7a5c;white-space:nowrap;text-shadow:0 1px 3px rgba(0,0,0,.45)}
+  #pnlWrap thead th:hover{color:#fff;filter:brightness(1.3)}
+  #pnlWrap tbody td{padding:5px 9px;text-align:center;border:1px solid #232833;color:#d7dce3;transition:background .15s,color .15s;white-space:nowrap}
+  #pnlWrap tbody tr{transition:background .15s,box-shadow .15s;cursor:pointer}
+  #pnlWrap tbody tr:nth-child(even){background:rgba(255,255,255,.015)}
+  #pnlWrap tbody tr:hover{background:rgba(14,203,129,.10);box-shadow:inset 3px 0 0 #0ecb81}
+  #pnlWrap tbody tr:hover td{color:#fff}
+  #pnlWrap td:hover{filter:brightness(1.18)}
+  #pnlWrap tbody tr.sel{background:rgba(14,203,129,.16)!important;box-shadow:inset 3px 0 0 #f0b90b}
+  #pnlWrap tbody tr.sel td{color:#fff;font-weight:700}
+  #pnlWrap tbody tr.flash{animation:pnlFlash .65s ease-out}
+  .mirror-pager .btn{background:#2a2e39;border:1px solid #3a3f4b;color:#d7dce3;border-radius:5px;padding:2px 9px;cursor:pointer;font-size:10px;transition:all .18s}
+  .mirror-pager .btn:hover{background:#363b48;border-color:#4a5164;color:#fff;transform:translateY(-1px);box-shadow:0 2px 8px rgba(0,0,0,.3)}
+  .mirror-pager .btn:active{transform:translateY(0)}
+  .mirror-pager .pg{color:#848e9c;font-size:10px;font-variant-numeric:tabular-nums}
+  .mirror-sel{background:#131722;border:1px solid #3a3f4b;color:#eaecef;border-radius:5px;padding:2px 5px;font-size:10px;cursor:pointer;transition:border-color .18s}
+  .mirror-sel:hover{border-color:#4a5164}
+
+  /* ★★★ 全局美化升级：主题色表格 + 流光表头 + 丰富特效 ★★★ */
+  /* 字体分层：标题黑体特粗 / 列名特粗宽字距 / 正文默认 */
+  h1,.main-title b,.mirror-head b,.aip-title{font-family:"Microsoft YaHei UI","Microsoft YaHei","SimHei",sans-serif;font-weight:800}
+  .mirror-tbl thead th{font-family:"Microsoft YaHei UI","SimHei",sans-serif;font-weight:800;letter-spacing:1.5px;font-size:11px;text-shadow:0 1px 3px rgba(0,0,0,.45);transition:color .2s,filter .2s}
+
+  /* 品种徽章：当前品种中文名（渐变流光胶囊） */
+  .tag{background:linear-gradient(135deg,#1554b0,#0b6bcb 55%,#0a8f6a);border:1px solid rgba(255,255,255,.18);color:#fff;font-weight:800;font-size:11px;padding:4px 14px;border-radius:14px;letter-spacing:2px;box-shadow:0 0 12px rgba(11,107,203,.45),inset 0 1px 0 rgba(255,255,255,.15);animation:tagGlow 3.2s ease-in-out infinite;transition:transform .2s}
+  .tag:hover{transform:scale(1.06)}
+  @keyframes tagGlow{0%,100%{box-shadow:0 0 8px rgba(11,107,203,.35),inset 0 1px 0 rgba(255,255,255,.15)}50%{box-shadow:0 0 18px rgba(14,203,129,.55),inset 0 1px 0 rgba(255,255,255,.15)}}
+
+  /* 表头流光动画（横向渐变流动） */
+  @keyframes thFlow{0%{background-position:0% 0}100%{background-position:200% 0}}
+  .mirror-tbl thead th{background:linear-gradient(90deg,#14335c 0%,#1d4a7a 50%,#14335c 100%);background-size:200% 100%;animation:thFlow 6s linear infinite;color:#8fd0ff;border-color:#1d4a7a;border-bottom:1px solid #2a5c94}
+  .mirror-tbl thead th:hover{color:#fff;filter:brightness(1.3)}
+
+  /* 持仓表：宝蓝主题（第 1 张表） */
+  .mirror-card>.mirror-tbl{background:rgba(18,42,74,.10)}
+  .mirror-card>.mirror-tbl tbody tr:hover{background:rgba(59,157,255,.12);box-shadow:inset 3px 0 0 #3b9dff}
+  .mirror-card>.mirror-tbl tbody tr:active{background:rgba(59,157,255,.22)}
+
+  /* 交易记录表：翡翠绿主题 */
+  #pmTradeTable thead th{background:linear-gradient(90deg,#0c3d2e 0%,#12604a 50%,#0c3d2e 100%);background-size:200% 100%;animation:thFlow 6s linear infinite;color:#5ce8b0;border-color:#155c44;border-bottom:1px solid #1c7a5c}
+  #pmTradeTable tbody tr:hover{background:rgba(14,203,129,.10);box-shadow:inset 3px 0 0 #0ecb81}
+  #pmTradeTable tbody tr:active{background:rgba(14,203,129,.20)}
+  .mirror-tbl td:hover{color:#fff;filter:brightness(1.18)}
+
+  /* 卡片入场动画 + 悬浮抬升 + 按压反馈 */
+  @keyframes cardIn{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
+  .mirror-card{animation:cardIn .5s ease both;will-change:transform}
+  .mirror-card:hover{transform:translateY(-2px)}
+  .mirror-card:active{transform:translateY(0) scale(.998)}
+
+  /* 按钮点击回弹 + 下拉聚焦发光 */
+  .btn:active{transform:scale(.94)}
+  select:focus{outline:none;border-color:#3b82f6;box-shadow:0 0 0 2px rgba(59,130,246,.25)}
+
+  /* 主页标题渐变文字 */
+  h1{background:linear-gradient(90deg,#eaecef,#8fd0ff);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+
+  /* ★合约列表 v2：模块化卡片网格（一屏全部品种，实时价格涨跌，选中金框高亮，hover 抬升不闪动） */
+  .symWrap{background:#10141d;border:1px solid #2e3340;border-radius:10px;padding:10px;margin-bottom:6px;box-shadow:0 2px 14px rgba(0,0,0,.35)}
+  .symHead{display:flex;align-items:baseline;gap:8px;padding:0 2px 9px;font-family:"Microsoft YaHei UI","SimHei",sans-serif;font-weight:800;letter-spacing:1.5px;font-size:11px;color:#5ce8b0;text-shadow:0 1px 3px rgba(0,0,0,.45);border-bottom:1px solid #1c7a5c;margin-bottom:9px}
+  .symHead .sub{color:#848e9c;font-weight:400;letter-spacing:0;font-size:9px;text-shadow:none}
+  #symbolBar{display:block;width:100%}  /* ★列表全宽，内部由 mktTabs/mktList 自行布局 */
+  .symCard{position:relative;display:flex;flex-direction:column;gap:3px;padding:9px 12px 8px;background:linear-gradient(165deg,#171c28 0%,#10141d 100%);border:1px solid #2e3340;border-radius:10px;cursor:pointer;text-align:left;font:inherit;overflow:hidden;transition:border-color .18s,transform .18s,box-shadow .18s;will-change:transform}
+  .symCard::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;border-radius:10px 0 0 10px;background:linear-gradient(180deg,#3b9dff,#0ecb81);opacity:0;transition:opacity .18s}
+  .symCard:hover{border-color:#2a5c94;transform:translateY(-2px);box-shadow:0 6px 18px rgba(0,0,0,.4)}
+  .symCard:hover::before{opacity:1}
+  .symCard.active{border-color:rgba(240,185,11,.75);background:linear-gradient(165deg,#1e2434 0%,#141824 100%);box-shadow:0 0 16px rgba(240,185,11,.22),inset 0 0 12px rgba(240,185,11,.05)}
+  .symCard.active::before{opacity:1;background:linear-gradient(180deg,#f0b90b,#f6a511)}
+  .symCard .row1{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0}
+  .symCard .symName{font-size:13px;font-weight:800;color:#eaecef;letter-spacing:.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .symCard .symChg{flex:none;font-size:10px;font-weight:800;padding:2px 8px;border-radius:10px;font-variant-numeric:tabular-nums;background:rgba(255,255,255,.07);transition:background .18s,color .18s}
+  .symCard .symChg.upbg{background:rgba(246,70,93,.15)}
+  .symCard .symChg.dnbg{background:rgba(14,203,129,.15)}
+  .symCard .symPrice{font-size:16px;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:.3px}
+  .symCard .symOkx{font-size:9px;color:#5c6673;letter-spacing:.4px}
+  /* OKX 真实/模拟账户切换 tab */
+  .okxAcctTab{display:inline-flex;gap:2px;margin-left:8px;background:#0b0e15;border:1px solid #2e3340;border-radius:6px;padding:2px}
+  .okxAcctBtn{background:transparent;border:0;color:#848e9c;font-size:10px;font-weight:700;padding:3px 10px;border-radius:4px;cursor:pointer;transition:.15s}
+  .okxAcctBtn.active{background:#f0b90b;color:#1c1c1c}
+  .okxAcctBtn:hover:not(.active){color:#eaecef;background:#1c2230}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <span class="tag">实时交易面板 · 券商直连</span>
+    <!-- ★状态/同步/刷新控件按用户要求隐藏，DOM保留（JS 仍按 id 引用，display:none 不影响逻辑） -->
+    <span id="status" style="display:none">加载中…</span>
+    <button class="btn" id="syncBtn" style="display:none">立即同步</button>
+    <label id="pollWrap" style="display:none;color:var(--okx-dim);font-size:9px">刷新
+      <select id="pollSel" class="btn" style="padding:1px 3px">
+        <option value="100">100ms</option>
+        <option value="250" selected>250ms</option>
+        <option value="500">500ms</option>
+      </select>
+    </label>
+  </header>
+
+  <!-- ★合约列表 v2：模块化卡片网格，由 app.js 从 /api/symbols 动态渲染（全部品种 + 实时 ajax 价格） -->
+  <div class="symWrap">
+    <div class="symHead">合约行情<span class="sub">券商全品种实时报价 · 分类选项卡 · 点击切换K线 · 周期见顶部选项卡 · 红涨绿跌</span></div>
+    <div id="symbolBar"></div>
+  </div>
+
+  <div class="main-layout">
+    <!-- 左：K线图 + 买入信号 -->
+    <div class="left-panel">
+      <div class="card">
+        <div class="main-title"><b id="klinePeriodLabel">15 分钟 K 线</b><span>左移加载更早数据 · 滚轮缩放 · 双击回最新 · 缠论 MA + 真实角度 · 券商直连数据</span>
+          <div class="periodSeg" id="periodSeg">
+            <button class="periodBtn" data-period="1m" title="切换到1分钟K线">1分钟</button>
+            <button class="periodBtn" data-period="3m" title="切换到3分钟K线">3分钟</button>
+            <button class="periodBtn" data-period="5m" title="切换到5分钟K线">5分钟</button>
+            <button class="periodBtn active" data-period="15m" title="切换到15分钟K线">15分钟</button>
+          </div>
+        </div>
+        <div id="chartWrap">
+          <div id="chartHead">
+            <span class="chSym" id="symBadge">纳斯达克100</span>
+            <div id="liveTicker">
+              <b id="tickerPrice">--.--</b>
+              <span id="tickerChange"></span>
+              <span id="tickerOpen"></span>
+              <span id="tickerStatus">（轮询）</span>
+            </div>
+          </div>
+          <div id="chart"></div>
+          <div id="crossLine"></div>
+          <div id="crossTag"></div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ★持仓镜像面板：K线主图+副图下方，复制管理页数据，只读展示 -->
+  <div class="mirror-card" id="posMirror">
+    <div class="mirror-head">
+      <b>OKX 持仓 · 模拟交易</b>
+      <div class="okxAcctTab" id="okxAcctTab">
+        <button type="button" class="okxAcctBtn active" data-mode="sim">模拟账户</button>
+        <button type="button" class="okxAcctBtn" data-mode="real">真实账户</button>
+      </div>
+      <span class="tm" id="pmTime">--:--:--</span>
+      <span class="spacer"></span>
+      <span style="color:#848e9c;font-size:9px" id="pmCfg">20X 杠杆 · 100万U 起始</span>
+      <span class="badge" id="pmSrcBadge">OKX 模拟数据</span>
+      <div class="periodSeg" data-periodseg>
+            <button class="periodBtn" data-period="1m" title="1分钟">1分</button>
+            <button class="periodBtn" data-period="3m" title="3分钟">3分</button>
+            <button class="periodBtn" data-period="5m" title="5分钟">5分</button>
+            <button class="periodBtn active" data-period="15m" title="15分钟">15分</button>
+          </div>
+    </div>
+    <div class="mirror-acct">
+      <div><label title="已平仓结算后的账户余额，不含持仓浮亏">账户余额（USDT）</label><b id="pmBalance" style="font-size:14px;color:#ffd76e">--</b></div>
+      <div><label title="余额 + 浮动盈亏，全部平仓后的账户价值">账户净值</label><b id="pmEquity">--</b></div>
+      <div><label title="当前持仓未实现盈亏">未实现盈亏</label><b id="pmPnl">--</b></div>
+      <div><label title="今日已实现盈亏">今日盈亏</label><b id="pmToday">--</b></div>
+      <div><label title="占用保证金（20X 杠杆）">占用保证金</label><b id="pmMargin">--</b></div>
+      <div><label title="可用保证金">可用保证金</label><b id="pmFree">--</b></div>
+      <div><label title="累计盈亏 = 当前余额 - 起始资金">累计盈亏</label><b id="pmTotalPnl">--</b></div>
+    </div>
+    <div style="padding:5px 10px;border-bottom:1px solid #2e3340;color:#7a8496;font-size:9px;line-height:1.5">
+      <span id="pmModeNote">OKX 模拟交易账户：起始资金 100万 USDT、20X 杠杆，每笔保证金 0.1U（首仓+5次马丁上限）。模拟盘用 OKX 实时行情撮合，不下真实单。</span>
+    </div>
+    <div class="mirror-sub" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <span>当前持仓 · 全品种统一表（所有交易品种混排，实时刷新）</span>
+      <span id="pmPosStat" style="color:#8fd0ff;font-weight:700"></span>
+      <span style="flex:1"></span>
+      <label style="color:#848e9c;font-size:9px">每页
+        <select id="pmPosSize" class="mirror-sel"><option>10</option><option>20</option><option>50</option><option value="9999">全部</option></select> 行
+      </label>
+    </div>
+    <div id="pmPosWrap" style="max-height:380px;overflow-y:auto;overscroll-behavior:contain">
+      <table class="mirror-tbl">
+        <thead><tr><th>持仓ID</th><th>合约</th><th>方向</th><th>张数</th><th>开仓价</th><th>现价</th><th title="占用保证金 = 开仓价×张数÷20倍杠杆">保证金(USDT)</th><th>止盈价</th><th>盈亏</th></tr></thead>
+        <tbody id="pmPos"><tr><td colspan="9" class="dim">加载中…</td></tr></tbody>
+      </table>
+    </div>
+    <div class="mirror-pager" id="pmPosPager" style="display:none">
+      <button class="btn" id="pmPosPrev">← 上一页</button>
+      <span class="pg" id="pmPosPg">1 / 1</span>
+      <button class="btn" id="pmPosNext">下一页 →</button>
+    </div>
+    <!-- ★今日盈亏明细：盈利/亏损两个选项卡表格（每页10行，风格与持仓表一致） -->
+    <div style="display:flex;align-items:center;gap:6px;padding:8px 10px 0">
+      <b style="color:#eaecef;font-size:11px">买卖盈亏明细</b>
+      <div class="periodSeg" data-periodseg>
+            <button class="periodBtn" data-period="1m" title="1分钟">1分</button>
+            <button class="periodBtn" data-period="3m" title="3分钟">3分</button>
+            <button class="periodBtn" data-period="5m" title="5分钟">5分</button>
+            <button class="periodBtn active" data-period="15m" title="15分钟">15分</button>
+          </div>
+      <span style="flex:1"></span>
+    </div>
+    <div style="display:flex;align-items:flex-end;gap:6px;padding:2px 10px 0">
+      <button class="pnlTab active" id="pnlTabWin">今日盈利明细</button>
+      <button class="pnlTab" id="pnlTabLoss">今日亏损明细</button>
+      <span style="flex:1"></span>
+      <span id="pnlSumWin" style="color:#0ecb81;font-size:10px;font-weight:700"></span>
+      <span id="pnlSumLoss" style="color:#f6465d;font-size:10px;font-weight:700"></span>
+      <span id="pnlSumNet" style="font-size:10px;font-weight:800"></span>
+    </div>
+    <div id="pnlWrap" style="max-height:260px;overflow-y:auto;overscroll-behavior:contain;border-top:1px solid #2e3340">
+      <table>
+        <thead><tr><th>平仓时间</th><th>合约</th><th>方向</th><th>张数</th><th>保证金(USDT)</th><th>开仓价</th><th>平仓价</th><th>平仓原因</th><th>盈亏(USDT)</th></tr></thead>
+        <tbody id="pnlBody"><tr><td colspan="9" class="dim">加载中…</td></tr></tbody>
+      </table>
+    </div>
+    <div class="mirror-pager" id="pnlPager" style="display:none">
+      <button class="btn" id="pnlPrev">← 上一页</button>
+      <span class="pg" id="pnlPg">1 / 1</span>
+      <button class="btn" id="pnlNext">下一页 →</button>
+    </div>
+    <!-- ★全品种统一数据表：买卖信号 / 交易记录 / 日志 三张独立表，品种混排，每页10行 -->
+    <div style="display:flex;align-items:center;gap:6px;padding:8px 10px 2px">
+      <b style="color:#eaecef;font-size:11px">买卖信号 · 交易明细（分时段）</b>
+      <div class="periodSeg" data-periodseg>
+            <button class="periodBtn" data-period="1m" title="1分钟">1分</button>
+            <button class="periodBtn" data-period="3m" title="3分钟">3分</button>
+            <button class="periodBtn" data-period="5m" title="5分钟">5分</button>
+            <button class="periodBtn active" data-period="15m" title="15分钟">15分</button>
+          </div>
+    </div>
+    <div id="unifiedHostMain"></div>
+    <!-- ★2026-12-12 用户指令：保证金占用曲线 + 双曲线两个面板已删除 -->
+    <div style="display:none">
+    <div class="mirror-sub" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+      <b style="color:#eaecef">交易记录</b>
+      <span id="pmTradeStat" style="color:#848e9c;font-size:9px">加载中…</span>
+      <span style="flex:1"></span>
+      <select id="pmDays" class="btn" style="padding:1px 3px;font-size:9px">
+        <option value="0">全部时间</option>
+        <option value="7">近7天</option>
+        <option value="30" selected>近30天</option>
+        <option value="90">近90天</option>
+      </select>
+      <select id="pmStatus" class="btn" style="padding:1px 3px;font-size:9px">
+        <option value="">全部状态</option>
+        <option value="CLOSED">已平仓</option>
+        <option value="OPEN">持仓中</option>
+      </select>
+      <span class="btn" style="padding:1px 3px;font-size:9px;cursor:default">10条/页</span>
+    </div>
+    <div style="max-height:320px;overflow:auto">
+      <table class="mirror-tbl" id="pmTradeTable">
+        <thead style="position:sticky;top:0;background:var(--okx-panel);z-index:2">
+          <tr><th>#</th><th>开仓时间</th><th>品种</th><th>方向</th><th>手数</th><th>金额($)</th><th>买入价</th><th>平仓价</th><th>点数</th><th>盈亏</th><th>平仓时间</th><th>平仓原因</th><th>状态</th></tr>
+        </thead>
+        <tbody id="pmTrades"><tr><td colspan="13" class="dim">加载中…</td></tr></tbody>
+      </table>
+    </div>
+    <div class="mirror-sub" style="display:flex;align-items:center;gap:5px;justify-content:flex-end">
+      <button class="btn" id="pmFirst">«</button>
+      <button class="btn" id="pmPrev">‹</button>
+      <span id="pmPageInfo" style="color:#848e9c;font-size:9px;font-variant-numeric:tabular-nums">-/-</span>
+      <button class="btn" id="pmNext">›</button>
+      <button class="btn" id="pmLast">»</button>
+      <button class="btn" id="pmSync" style="margin-left:8px">⟳ 同步成交</button>
+    </div>
+    </div><!-- /隐藏的旧交易记录表 -->
+    <div id="aiPanelsHost"></div>
+  </div>
+</div>
+
+<script src="/js/ind-engine.js?v=17&t=1796998645"></script>
+<script src="/js/chanlun.js?v=17&t=1796998645"></script>
+<script src="/js/kchart.js?v=17&t=1796998645"></script>
+<script src="/js/signal-rule.js?v=18&t=1796998645"></script>
+<script src="/js/surge-mark.js?v=1&t=1797300000"></script>
+<script src="/js/app.js?v=27&t=1797300000"></script>
+<script src="/js/ui-kit.js?v=5&t=1797200000"></script>
+<script src="/js/unified-table.js?v=8&t=1797195600"></script>
+<script src="/js/analytics.js?v=5&t=1797400000"></script>
+<script>
+/* ★2026-12-12 用户指令：保证金占用曲线 + 双曲线面板已删除（原 UI.TimeCurve 挂载脚本移除） */
+</script>
+<script>
+/* ★★★ 今日盈亏明细 —— 独立内联模块：盈利/亏损两个选项卡表，每页10行 ★★★ */
+(function () {
+  'use strict';
+  var PAGE = 10;
+  var tab = 'win', pgWin = 0, pgLoss = 0, wins = [], losses = [];
+  function $(id) { return document.getElementById(id); }
+  function fetchToday() {
+    fetch('/api/okx/today-pnl?mode=' + (window.__okxMode || 'sim') + '&period=' + (window.__currentPeriod || '15m') + '&_=' + Date.now(), { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (!j || !j.ok) return;
+        wins = j.wins || []; losses = j.losses || [];
+        var net = (+j.winSum || 0) + (+j.lossSum || 0);
+        $('pnlSumWin').textContent = '盈利 +' + (+j.winSum || 0).toFixed(2) + ' · ' + wins.length + '笔';
+        $('pnlSumLoss').textContent = '亏损 ' + (+j.lossSum || 0).toFixed(2) + ' · ' + losses.length + '笔';
+        var nEl = $('pnlSumNet');
+        nEl.textContent = '当日净额 ' + (net >= 0 ? '+' : '') + net.toFixed(2);
+        nEl.style.color = net >= 0 ? '#0ecb81' : '#f6465d';
+        render();
+      }).catch(function () { /* 明细表绝不报错影响主页 */ });
+  }
+  function rows() { return tab === 'win' ? wins : losses; }
+  function page() { return tab === 'win' ? pgWin : pgLoss; }
+  function setPage(p) {
+    var max = Math.max(0, Math.ceil(rows().length / PAGE) - 1);
+    p = Math.max(0, Math.min(max, p));
+    if (tab === 'win') pgWin = p; else pgLoss = p;
+    render();
+  }
+  function render() {
+    var rs = rows(), p = page(), body = $('pnlBody');
+    if (!rs.length) {
+      body.innerHTML = '<tr><td colspan="9" class="dim">' + (tab === 'win' ? '今日暂无盈利平仓' : '今日暂无亏损平仓') + '</td></tr>';
+    } else {
+      var s = p * PAGE, e = Math.min(rs.length, s + PAGE);
+      body.innerHTML = rs.slice(s, e).map(function (r) {
+        var up = r.profit >= 0;
+        return '<tr><td>' + r.closeTime + '</td><td>' + r.name + '</td><td>买入</td><td>' + r.volume +
+          '</td><td>' + (r.amount != null ? r.amount : '--') + '</td><td>' + r.openPrice + '</td><td>' + r.closePrice + '</td><td>' + r.reason +
+          '</td><td class="' + (up ? 'up' : 'dn') + '">' + (up ? '+' : '') + r.profit.toFixed(2) + '</td></tr>';
+      }).join('');
+    }
+    var pages = Math.max(1, Math.ceil(rs.length / PAGE));
+    $('pnlPg').textContent = (p + 1) + ' / ' + pages + ' · 共' + rs.length + '条';
+    $('pnlPager').style.display = rs.length > PAGE ? 'flex' : 'none';
+  }
+  $('pnlTabWin').onclick = function () { tab = 'win'; this.className = 'pnlTab active'; $('pnlTabLoss').className = 'pnlTab'; setPage(0); };
+  $('pnlTabLoss').onclick = function () { tab = 'loss'; this.className = 'pnlTab active'; $('pnlTabWin').className = 'pnlTab'; setPage(0); };
+  $('pnlPrev').onclick = function () { setPage(page() - 1); };
+  $('pnlNext').onclick = function () { setPage(page() + 1); };
+  /* ★点击行：金色左侧条选中态 + 黄色闪烁特效（再点一次取消） */
+  $('pnlBody').addEventListener('click', function (ev) {
+    var tr = ev.target && ev.target.closest ? ev.target.closest('tr') : null;
+    if (!tr || !tr.parentElement) return;
+    var was = tr.classList.contains('sel');
+    var all = this.querySelectorAll('tr.sel');
+    for (var i = 0; i < all.length; i++) all[i].classList.remove('sel');
+    if (!was) {
+      tr.classList.add('sel', 'flash');
+      setTimeout(function () { tr.classList.remove('flash'); }, 700);
+    }
+  });
+  fetchToday();
+  setInterval(fetchToday, 30000);
+  window.addEventListener('okxmode', fetchToday);
+  window.addEventListener('periodchange', fetchToday);
+})();
+
+/* ★★★ OKX 真实/模拟账户切换：驱动持仓面板 + 今日盈亏面板同步刷新 ★★★ */
+(function () {
+  'use strict';
+  window.__okxMode = window.__okxMode || 'sim';
+  var tabs = document.querySelectorAll('.okxAcctBtn');
+  function apply(mode) {
+    window.__okxMode = mode;
+    for (var i = 0; i < tabs.length; i++) tabs[i].classList.toggle('active', tabs[i].getAttribute('data-mode') === mode);
+    var badge = document.getElementById('pmSrcBadge');
+    if (badge) badge.textContent = mode === 'real' ? 'OKX 真实账户' : 'OKX 模拟账户';
+    var note = document.getElementById('pmModeNote');
+    if (note) note.textContent = mode === 'real'
+      ? 'OKX 真实账户：数据来自 OKX 私有接口（余额/持仓/账单），如实显示。当前账户权益极小、无合约持仓。'
+      : 'OKX 模拟交易账户：起始资金 100万 USDT、20X 杠杆，每笔保证金 0.1U（名义2U，首仓+5次马丁加仓上限）。多空双向6共振对冲，组均价盈利0.3%平仓。';
+    window.dispatchEvent(new CustomEvent('okxmode', { detail: { mode: mode } }));
+  }
+  for (var i = 0; i < tabs.length; i++) {
+    tabs[i].addEventListener('click', function () { apply(this.getAttribute('data-mode')); });
+  }
+})();
+</script>
+<script>
+/* ★★★ 买入信号列表 —— 完全独立的内联模块 ★★★
+ * 右侧列表 +分页，按最新时间倒序排（最新的在最上面）
+ */
+(function () {
+  'use strict';
+  var S = { pg: 0, pgSize: 10, total: 0 };        /* 分页状态：每页最多10行 */
+
+  /* ★自动测量高度 */
+  setTimeout(function() {
+    var ml = document.querySelector('.main-layout');
+    var lp = document.querySelector('.left-panel');
+    var rp = document.querySelector('.right-panel');
+    var ob = document.querySelector('.ob-section');
+    var sig = document.getElementById('sigBoxRight');
+    if (ml && lp) {
+      console.log('[HEIGHT-MEASURE] main-layout:', ml.offsetHeight, 'px');
+      console.log('[HEIGHT-MEASURE] left-panel:', lp.offsetHeight, 'px');
+    }
+    if (rp) console.log('[HEIGHT-MEASURE] right-panel:', rp.offsetHeight, 'px');
+    if (ob) console.log('[HEIGHT-MEASURE] ob-section:', ob.offsetHeight, 'px');
+    if (sig) console.log('[HEIGHT-MEASURE] sigBoxRight:', sig.offsetHeight, 'px');
+  }, 2000);
+
+  /* ★周期切换：app.js 派发 periodchange，内联面板同步刷新 + K线标题更新 */
+  function applyPeriodLabel() {
+    var per = window.__currentPeriod || '15m';
+    var lbl = document.getElementById('klinePeriodLabel'); if (lbl) lbl.textContent = ({'1m':'1 分钟','3m':'3 分钟','5m':'5 分钟','15m':'15 分钟'}[per]||per) + ' K 线';
+  }
+  window.addEventListener('periodchange', function (e) {
+    applyPeriodLabel();
+    S.pg = 0;
+    try { loadRight(); } catch (err) {}
+  });
+  applyPeriodLabel();   /* ★URL直接带period=5m时初始化标题 */
+
+  /* ★与 app.js 共享当前品种：/api/signals 必须带 symbol */
+  function curSym() { return window.__currentSymbol || 'BTC-USDT-SWAP'; }
+  function fetchJSON(u) {
+    var base = u.split('?')[0];
+    if (base === '/api/signals' || base === '/api/at/status') { /* ★交易记录不按品种过滤：全品种混排 */
+      u += (u.indexOf('?') >= 0 ? '&' : '?') + 'symbol=' + encodeURIComponent(curSym());
+    }
+    /* ★周期：右侧买入信号面板按 5m/15m 读对应库 */
+    if (base.indexOf('/api/') === 0) u += (u.indexOf('?') >= 0 ? '&' : '?') + 'period=' + (window.__currentPeriod || '15m');
+    return fetch(u + (u.indexOf('?') >= 0 ? '&' : '?') + '_=' + Date.now(), { cache: 'no-store' })
+      .then(function (r) { return r.json(); });
+  }
+  function fmtTs(t) {
+    var d = new Date(+t), p = function (n) { return String(n).padStart(2, '0'); };
+    return p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+  function fmtV(v) {
+    /* ★MACD 统一 6 位小数 */
+    v = +v || 0;
+    return (v >= 0 ? '+' : '') + v.toFixed(6);
+  }
+
+  function rowHtml(r) {
+    var b1 = +r.buy1 || 0;
+    return '<div class="sig" data-ts="' + r.ts + '">' +
+      '<span class="t">🚀 ' + fmtTs(r.ts) + '</span>' +
+      '<span class="v">MACD柱 ' + fmtV(r.buy) + '（前一根 ' + fmtV(b1) + '，前5根均<0）</span></div>';
+  }
+
+  /* ---------- 右侧列表：从最新到最旧（默认 DESC，不加 asc=1） ---------- */
+  function loadRight() {
+    var off = S.pg * S.pgSize;
+    /* ★注意：不加 &asc=1 → API 默认 DESC → 最新信号在最上面 */
+    fetchJSON('/api/signals?limit=' + S.pgSize + '&offset=' + off + '&mode=spike&dir=buy')
+      .then(function (j) {
+        S.total = j.total || 0;
+        var el = document.getElementById('sigListR'); if (!el) return;
+        var cnt = document.getElementById('sigCountR'); if (cnt) cnt.textContent = S.total;
+        var tot = document.getElementById('sigTotalR'); if (tot) tot.textContent = '共' + S.total + '条';
+        if (!j.rows || !j.rows.length) { el.innerHTML = '<div class="hint">暂无买入信号</div>'; }
+        else el.innerHTML = j.rows.map(rowHtml).join('');
+        var tp = Math.max(1, Math.ceil(S.total / S.pgSize));
+        var info = document.getElementById('pgInfoR'); if (info) info.textContent = (S.pg + 1) + '/' + tp;
+      })
+      .catch(function (e) { console.error('[sig]', e); });
+  }
+
+  function bind(id, fn) { var b = document.getElementById(id); if (b) b.addEventListener('click', fn); }
+
+  document.addEventListener('DOMContentLoaded', function () {
+    /* 分页按钮 */
+    bind('pgFirstR', function () { S.pg = 0; loadRight(); });
+    bind('pgPrevR',  function () { if (S.pg > 0) { S.pg--; loadRight(); } });
+    bind('pgNextR',  function () { if (S.pg < Math.ceil(S.total / S.pgSize) - 1) { S.pg++; loadRight(); } });
+    bind('pgLastR',  function () { S.pg = Math.max(0, Math.ceil(S.total / S.pgSize) - 1); loadRight(); });
+    /* 首次加载 */
+    loadRight();
+    /* 定时刷新（保持当前页） */
+    setInterval(loadRight, 10000);
+    /* ★切换品种：回到第 1 页并重新拉取当前品种信号 */
+    window.addEventListener('symbolchange', function () {
+      S.pg = 0;
+      var box = document.getElementById('sigListR');
+      if (box) box.innerHTML = '<div class="hint">加载中…</div>';
+      loadRight();
+    });
+    console.log('[sigModule] 信号列表已启动 pageSize=' + S.pgSize);
+  });
+})();
+</script>
+
+<script>
+/* ★★★ 持仓镜像面板 —— 只读复制管理页数据，不主动登录、不报错 ★★★ */
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  function n2(v) { var x = parseFloat(v); return isNaN(x) ? '--' : x.toFixed(2); }
+  function cls(v) { var x = parseFloat(v); return x > 0 ? 'up' : (x < 0 ? 'dn' : ''); }
+  function sgn(v) { var x = parseFloat(v); return isNaN(x) ? '--' : ((x > 0 ? '+' : '') + x.toFixed(2)); }
+  function sgn4(v) { var x = parseFloat(v); return isNaN(x) ? '--' : ((x > 0 ? '+' : '') + x.toFixed(4)); }
+  function hhmmss(t) { var d = new Date(+t), p = function (n) { return String(n).padStart(2, '0'); }; return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds()); }
+
+  /* ---------- ★持仓表分页状态 ---------- */
+  var pmPosRows = [], pmPosPage = 1, pmPosPageSize = 10;
+  function renderPosPage() {
+    try {
+      var rows = pmPosRows || [];
+      var total = 0;
+      for (var i = 0; i < rows.length; i++) { var x = parseFloat(rows[i].margin); if (!isNaN(x)) total += x; }
+      $('pmPosStat').textContent = '共 ' + rows.length + ' 笔 · 每笔保证金0.1U/20X · 合计保证金 ' + total.toFixed(2) + ' USDT';
+      var pages = Math.max(1, Math.ceil(rows.length / pmPosPageSize));
+      if (pmPosPage > pages) pmPosPage = pages;
+      if (pmPosPage < 1) pmPosPage = 1;
+      var start = (pmPosPage - 1) * pmPosPageSize;
+      var slice = rows.slice(start, start + pmPosPageSize);
+      $('pmPos').innerHTML = slice.length ? slice.map(function (p) {
+        var dg = p.digits != null ? p.digits : 2;
+        var nm = p.name || p.symbol;
+        /* 品种名 → 点击跳转该品种K线页 */
+        var nmHtml = p.symbolKey
+          ? '<a href="/?symbol=' + encodeURIComponent(p.symbolKey) + '" style="color:#9fc0ff;font-weight:700;text-decoration:none;border-bottom:1px dashed rgba(159,192,255,.45);cursor:pointer" title="点击跳转 ' + nm + ' 的K线与数据页面">' + nm + '</a>'
+          : nm;
+        return '<tr><td>' + p.id + '</td><td>' + nmHtml + '</td>' +
+          '<td class="' + (p.side === 'BUY' ? 'up' : 'dn') + '">' + (p.side === 'BUY' ? '买入' : '卖出') + '</td>' +
+          '<td>' + p.volume + '</td>' +
+          '<td>' + (p.openPrice != null ? (+p.openPrice).toFixed(dg) : '--') + '</td>' +
+          '<td>' + (p.currentPrice != null ? (+p.currentPrice).toFixed(dg) : '--') + '</td>' +
+          '<td>' + (p.amount != null ? p.amount : '--') + '</td>' +
+          '<td>' + (p.takeProfit != null ? (+p.takeProfit).toFixed(dg) : '--') + '</td>' +
+          '<td class="' + cls(p.profit) + '">' + sgn4(p.profit) + '</td></tr>';
+      }).join('') : '<tr><td colspan="9" class="dim">暂无持仓</td></tr>';
+      $('pmPosPg').textContent = pmPosPage + ' / ' + pages;
+      $('pmPosPager').style.display = rows.length > pmPosPageSize ? 'flex' : 'none';
+    } catch (e) { /* 镜像面板绝不报错影响主页 */ }
+  }
+
+  function render(s) {
+    try {
+      if (!s || !s.ok) return;
+      var a = s.account || {};
+      $('pmBalance').textContent = a.balance != null ? n2(a.balance) : '--';
+      $('pmEquity').textContent = a.equity != null ? n2(a.equity) : '--';
+      $('pmFree').textContent = a.freeMargin != null ? n2(a.freeMargin) : '--';
+      $('pmPnl').textContent = a.floatingPnl != null ? sgn(a.floatingPnl) : '--';
+      $('pmPnl').className = cls(a.floatingPnl);
+      /* ★账户信息扩展：今日盈亏 / 开盘净值 / 占用保证金 / 风险率 */
+      $('pmToday').textContent = a.todayPnl != null ? sgn(a.todayPnl) : '--';
+      $('pmToday').className = cls(a.todayPnl);
+      $('pmMargin').textContent = a.margin != null ? n2(a.margin) : '--';
+      $('pmTotalPnl').textContent = a.totalPnl != null ? ((+a.totalPnl >= 0) ? '+' : '') + (+a.totalPnl).toFixed(2) : '--';
+      $('pmTotalPnl').className = cls(+a.totalPnl);
+      var c = s.cfg || {};
+      $('pmCfg').textContent = '配置 ' + (c.volume || '--') + '手 / +' + (c.takeProfitPoints || '--') + '点';
+      /* ★全品种统一持仓：所有交易品种混排一张表，不过滤当前品种；★分页 + 滚动 + 合计手数 */
+      pmPosRows = s.positions || [];
+      renderPosPage();
+      $('pmTime').textContent = hhmmss(Date.now());
+    } catch (e) { /* 镜像面板绝不报错影响主页 */ }
+  }
+
+  function tick() {
+    try {
+      /* ★全品种统一持仓接口：不过滤品种，所有交易品种的持仓都显示 */
+      fetch('/api/okx/positions?mode=' + (window.__okxMode || 'sim') + '&_=' + Date.now(), { cache: 'no-store' })
+        .then(function (r) { return r.json(); })
+        .then(render)
+        .catch(function () { /* 静默 */ });
+    } catch (e) {}
+  }
+
+  window.addEventListener('okxmode', tick);
+
+  /* ---------- ★持仓分页事件 ---------- */
+  $('pmPosPrev').addEventListener('click', function () { if (pmPosPage > 1) { pmPosPage--; renderPosPage(); } });
+  $('pmPosNext').addEventListener('click', function () {
+    var pages = Math.max(1, Math.ceil(pmPosRows.length / pmPosPageSize));
+    if (pmPosPage < pages) { pmPosPage++; renderPosPage(); }
+  });
+  $('pmPosSize').addEventListener('change', function () { pmPosPageSize = +this.value || 10; pmPosPage = 1; renderPosPage(); });
+
+  /* ---------- ★交易记录：数据库 ajax 分页查询 ---------- */
+  /* ★显示层中英映射：只翻译页面显示，后台/数据库值保持英文原样 */
+  var ZH_MAP = { 'BUY':'买入','SELL':'卖出',
+    'TAKE_PROFIT':'止盈平仓','STOP_LOSS':'止损平仓','MARKET':'市价平仓','MANUAL':'手动平仓','SERVER_TP':'服务端止盈',
+    'MARGIN_CALL':'强制平仓','PENDING':'挂单','CANCELLED':'已撤销','REJECTED':'已拒绝','EXPIRED':'已过期',
+    'OPEN':'持仓中','CLOSED':'已平仓',
+    'INFO':'信息','WARN':'警告','ERROR':'错误','OK':'正常',
+    /* ★品种名显示层中文化（后台/数据层保持英文原值），覆盖全部 11 品种 */
+    'TECH100':'纳斯达克100','QQQ-USDT-SWAP':'纳斯达克100','QQQ':'纳斯达克100',
+    'NAS100':'纳斯达克100','US100':'纳斯达克100','NDX':'纳斯达克100',
+    'SP500':'标普500','SPX-USDT-SWAP':'标普500',
+    'USOil':'美国原油','CL-USDT-SWAP':'美国原油',
+    'UKOil':'布伦特原油','BZ-USDT-SWAP':'布伦特原油',
+    'LLG':'伦敦金','XAUUSD':'伦敦金','XAU-USDT-SWAP':'伦敦金',
+    'LLS':'伦敦银','XAGUSD':'伦敦银','XAG-USDT-SWAP':'伦敦银',
+    'NGAS':'天然气','NG-USDT-SWAP':'天然气',
+    'COPPER_2':'铜','XCU-USDT-SWAP':'铜' };
+  function zh(v) { if (v == null || v === '') return v; var s = String(v); return ZH_MAP[s] !== undefined ? ZH_MAP[s] : s; }
+  /* ★品种链接：点击跳转到该品种对应的 K 线与数据页面 */
+  function symLink(code) {
+    if (code == null || code === '') return code || '';
+    var meta = window.__symbolsMeta || [], key = '';
+    for (var i = 0; i < meta.length; i++) {
+      if (meta[i].broker === code || meta[i].key === code || meta[i].okx === code) { key = meta[i].key; break; }
+    }
+    var name = zh(code);
+    if (!key) return name;
+    return '<a href="/?symbol=' + encodeURIComponent(key) + '" style="color:#9fc0ff;font-weight:700;text-decoration:none;border-bottom:1px dashed rgba(159,192,255,.45);cursor:pointer;transition:.15s" ' +
+      'onmouseover="this.style.color=\'#fff\';this.style.textShadow=\'0 0 8px rgba(159,192,255,.8)\'" ' +
+      'onmouseout="this.style.color=\'#9fc0ff\';this.style.textShadow=\'none\'" ' +
+      'title="点击跳转 ' + name + ' 的K线与数据页面">' + name + '</a>';
+  }
+  var TS = { page: 1, pageSize: 10, days: 30, status: '', total: 0, pages: 1 };
+  function ymdhm(t) {
+    if (!t) return '--';
+    var d = new Date(t), p = function (n) { return String(n).padStart(2, '0'); };
+    return p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+  }
+  function loadTrades() {
+    try {
+      var q = '/api/at/trades?page=' + TS.page + '&pageSize=' + TS.pageSize +
+        '&days=' + TS.days + '&status=' + encodeURIComponent(TS.status) +
+        '&symbol=' + encodeURIComponent(window.__currentSymbol || 'BTC-USDT-SWAP') + '&_=' + Date.now();
+      fetch(q, { cache: 'no-store' })
+        .then(function (r) { return r.json(); })
+        .then(function (j) {
+          if (!j || !j.ok) return;
+          TS.total = j.total || 0; TS.pages = j.pages || 1;
+          var st = j.stats || {};
+          $('pmTradeStat').textContent = '共 ' + TS.total + ' 笔 · 已平 ' + (st.closed || 0) +
+            ' · 累计盈亏 ' + (st.profit > 0 ? '+' : '') + (st.profit || 0).toFixed(2) +
+            ' USD · 成交流水 ' + (j.dealCount || 0) + ' 条';
+          var rows = j.rows || [];
+          var base = (TS.page - 1) * TS.pageSize;
+          $('pmTrades').innerHTML = rows.length ? rows.map(function (t, i) {
+            var pcls = (+t.points) > 0 ? 'up' : ((+t.points) < 0 ? 'dn' : '');
+            return '<tr>' +
+              '<td>' + (base + i + 1) + '</td>' +
+              '<td>' + ymdhm(t.openTime) + '</td>' +
+              '<td>' + zh(t.symbol) + '</td>' +
+              '<td class="' + (t.side === 'BUY' ? 'up' : 'dn') + '">' + zh(t.side) + '</td>' +
+              '<td>' + t.volume + '</td>' +
+              '<td>' + (t.amount != null ? t.amount : '--') + '</td>' +
+              '<td>' + (t.openPrice || '--') + '</td>' +
+              '<td>' + (t.closePrice || '--') + '</td>' +
+              '<td class="' + pcls + '">' + (t.points ? (t.points > 0 ? '+' : '') + (+t.points).toFixed(2) : '--') + '</td>' +
+              '<td class="' + cls(t.profit) + '">' + sgn(t.profit) + '</td>' +
+              '<td>' + (t.closeTime ? ymdhm(t.closeTime) : '--') + '</td>' +
+              '<td>' + zh(t.closeReason || '--') + '</td>' +
+              '<td class="' + (t.status === 'CLOSED' ? 'closed' : 'open') + '">' + (t.status === 'CLOSED' ? '已平' : '持仓中') + '</td>' +
+              '</tr>';
+          }).join('') : '<tr><td colspan="13" class="dim">暂无记录（点右侧「同步成交」拉取券商历史）</td></tr>';
+          $('pmPageInfo').textContent = TS.page + '/' + TS.pages;
+        })
+        .catch(function () {});
+    } catch (e) {}
+  }
+  function bind2(id, fn) { var b = $(id); if (b) b.addEventListener('click', fn); }
+  function setSel(id, fn) { var b = $(id); if (b) b.addEventListener('change', function () { fn(b.value); }); }
+
+  document.addEventListener('DOMContentLoaded', function () {
+    /* ★全品种统一数据表（三张独立表：买入信号/交易记录/日志，品种混排，每页10行） */
+    try { if (window.UnifiedTable) UnifiedTable.mount(document.getElementById('unifiedHostMain')); } catch (e) {}
+    /* ★盈亏分析面板 */
+    try { if (window.Analytics) Analytics.mount(); } catch (e) { console.error(e); }
+    tick();
+    setInterval(tick, 3000);
+    /* 交易记录 */
+    setSel('pmDays', function (v) { TS.days = +v; TS.page = 1; loadTrades(); });
+    setSel('pmStatus', function (v) { TS.status = v; TS.page = 1; loadTrades(); });
+    bind2('pmFirst', function () { TS.page = 1; loadTrades(); });
+    bind2('pmPrev', function () { if (TS.page > 1) { TS.page--; loadTrades(); } });
+    bind2('pmNext', function () { if (TS.page < TS.pages) { TS.page++; loadTrades(); } });
+    bind2('pmLast', function () { TS.page = TS.pages; loadTrades(); });
+    bind2('pmSync', function () {
+      fetch('/api/at/trades/sync', { method: 'POST' }).then(function (r) { return r.json(); })
+        .then(function (j) { loadTrades(); tick(); }).catch(function () {});
+    });
+    loadTrades();
+    setInterval(loadTrades, 15000);
+    /* ★切换品种：交易记录重新拉取（持仓为全品种统一表，无需按品种重拉，但仍刷新一次保持实时） */
+    window.addEventListener('symbolchange', function () {
+      TS.page = 1;
+      $('pmPos').innerHTML = '<tr><td colspan="9" class="dim">加载中…</td></tr>';
+      $('pmTrades').innerHTML = '<tr><td colspan="13" class="dim">加载中…</td></tr>';
+      tick();
+      loadTrades();
+    });
+  });
+})();
+</script>
+</body>
+</html>

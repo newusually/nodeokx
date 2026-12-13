@@ -1,0 +1,14 @@
+[Unit]
+Description=OKX Surge Model Chain (fetch data -> per-symbol models -> global models)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/bin/bash /home/ubuntu/surge-chain.sh
+Restart=on-failure
+RestartSec=120
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

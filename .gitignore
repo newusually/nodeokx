@@ -1,0 +1,4 @@
+.workbuddy/
+*.log
+*.tmp
+node_modules/
